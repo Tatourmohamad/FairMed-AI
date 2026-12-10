@@ -21,9 +21,12 @@ def evaluate(y, score, flag, attributes):
         rows = {str(g): rates(y[groups == g], flag[groups == g]) for g in np.unique(groups)}
         gaps = {k: max(r[k] for r in rows.values()) - min(r[k] for r in rows.values())
                 for k in ("recall", "fpr", "load")}
+        # Worst-case equalized odds and demographic parity differences for this grouping.
+        gaps["equalized_odds"] = max(gaps["recall"], gaps["fpr"])
+        gaps["demographic_parity"] = gaps["load"]
         result["groups"][name] = rows
         result["gaps"][name] = gaps
-    for metric in ("recall", "fpr"):
+    for metric in ("recall", "fpr", "equalized_odds", "demographic_parity"):
         result["gap_" + metric] = max(result["gaps"][k][metric] for k in ("age", "sex"))
     result["utility"] = (result["recall"] - .5 * result["gap_recall"] - .25 * result["gap_fpr"]
                          - 2 * max(0, result["load"] - .25))

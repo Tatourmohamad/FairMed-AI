@@ -24,14 +24,41 @@ const table = (headers, rows) => `<div class="scroll"><table><thead><tr>${header
 function row(values, selected=false) {
   return `<tr class="${selected?"selected":""}">${values.map(v=>"<td>"+v+"</td>").join("")}</tr>`;
 }
+const fairnessNames = {equalized_odds:"Equalized Odds", demographic_parity:"Demographic Parity"};
+const performanceNames = {recall:"רגישות", precision:"ערך מנבא חיובי", f1:"F1", accuracy:"דיוק כולל", ap:"Average Precision", auc:"AUROC"};
+
+function fairnessGap(audit, metric, attribute) {
+  if (!attribute) {
+    return audit["gap_" + metric] ?? Math.max(fairnessGap(audit, metric, "age"), fairnessGap(audit, metric, "sex"));
+  }
+  const gaps = audit.gaps[attribute];
+  // Earlier experiment files store all three components without named disparities.
+  return gaps[metric] ?? (metric === "equalized_odds" ? Math.max(gaps.recall, gaps.fpr) : gaps.load);
+}
+
+function comparisonPlot(part, metric, isGap) {
+  const read = policy => 100 * (isGap ? fairnessGap(policy, metric) : policy[metric]);
+  // Keep the same axis when switching partitions and start every bar at zero.
+  const step = isGap ? 5 : 10;
+  const highest = Math.max(...["selection", "test"].flatMap(split => keys.map(k => read(data[split][k]))));
+  const limit = Math.max(step, Math.ceil(highest / step) * step);
+  const bars = keys.map(k => {
+    const value = read(data[part][k]);
+    return `<li data-method="${k}" class="${k === data.winner ? "chosen-bar" : ""}">
+      <span>${data.methods[k]}</span><span class="plot-track" aria-hidden="true"><span style="width:${100 * value / limit}%"></span></span>
+      <b dir="ltr">${value.toFixed(2)}${isGap ? "" : "%"}</b></li>`;
+  }).join("");
+  return `<p class="plot-scale">טווח הציר <bdi>0–${limit}</bdi> ${isGap ? "נקודות אחוז" : "אחוזים"}</p><ol class="plot-bars">${bars}</ol>`;
+}
+
 function comparison(part, full) {
   const heads = ["שיטה", "דיוק כולל", "ערך מנבא חיובי", "רגישות", "פער רגישות (נ״א)"];
-  if (full) heads.push("פער FPR (נ״א)", "שיעור סימון", "F1", "AP", "AUROC", "ציון בחירה*");
+  if (full) heads.push("פער FPR (נ״א)", "שיעור סימון", "F1", "AP", "AUROC", "פער EO (נ״א)", "פער DP (נ״א)", part === "selection" ? "ציון בחירה" : "ציון תועלת בבדיקה");
   return table(heads, keys.map(key => {
     const r = data[part][key];
     const values = [data.methods[key] + (key === data.winner ? '<span class="win">נבחרה</span>' : ""),
       pct(r.accuracy), pct(r.precision), pct(r.recall), pp(r.gap_recall)];
-    if (full) values.push(pp(r.gap_fpr),pct(r.load),r.f1.toFixed(3),r.ap.toFixed(3),r.auc.toFixed(3),r.utility.toFixed(3));
+    if (full) values.push(pp(r.gap_fpr),pct(r.load),r.f1.toFixed(3),r.ap.toFixed(3),r.auc.toFixed(3),pp(fairnessGap(r,"equalized_odds")),pp(fairnessGap(r,"demographic_parity")),r.utility.toFixed(3));
     return row(values, key === data.winner);
   }).join(""));
 }
@@ -46,12 +73,23 @@ function overview(){
 }
 function compare(){
   main.innerHTML = heading("השוואת שיטות","חמש מדיניות החלטה נבדקו על אותן מחיצות מטופלים. כל הספים נקבעו בסט הכיול.") +
-    `<section class="panel"><div class="panelhead"><h2>ביצועים והוגנות</h2><label>מחיצה <select id="part">${options({test:"בדיקה סופית",selection:"בחירת השיטה"},"test")}</select></label></div><div id="metrics"></div><p class="note">נ״א = נקודות אחוז. פער הוא ההפרש הגדול בין קבוצות גיל או בין המינים. *הבחירה התבססה על ציון מחיצת הבחירה בלבד.</p></section>
+    `<section class="panel"><div class="panelhead"><h2>ביצועים והוגנות</h2><label>מחיצה <select id="part">${options({test:"בדיקה סופית",selection:"בחירת השיטה"},"test")}</select></label></div><div class="comparison-figures">
+      <figure><figcaption><h3>ביצועים לפי שיטה</h3><label>מדד <select id="performance-metric">${options(performanceNames,"recall")}</select></label></figcaption><div id="performance-plot"></div></figure>
+      <figure><figcaption><h3>פער הוגנות לפי שיטה</h3><label>מדד <select id="fairness-metric">${options(fairnessNames,"equalized_odds")}</select></label></figcaption><div id="fairness-plot"></div></figure>
+    </div><p class="note">גרף ההוגנות מציג את הפער הגדול מבין גיל ומין. ערך קטן יותר מציין פער קטן יותר. הצבע הכהה מציין את השיטה שנבחרה במחיצת הבחירה.</p>
+    <div id="metrics"></div><p class="note">נ״א = נקודות אחוז. Equalized Odds ‏(EO) הוא הגדול מבין פער הרגישות ופער שיעור התראות השווא. Demographic Parity ‏(DP) הוא הפער בשיעור הסימון בין הקבוצות. ציון התועלת בבדיקה נועד לתיאור לאחר נעילת השיטה.</p></section>
     <section class="panel"><h2>השפעת הדגימה על הייצוג באימון</h2><p class="note">בדגימת יתר מספר השורות כולל עותקים של רשומות קיימות.</p>${table(["שיטה","שורות אימון","תווית חיובית","גיל 20–49","גיל 50–69","גיל 70–99","נשים","גברים"], ["baseline","over","under"].map(k=>{
       const d=data.training_mix[k];return row([data.methods[k],num(d.all.n),pct(d.all.prevalence),...Object.values(d.age).map(x=>pct(x.n/d.all.n)),...Object.values(d.sex).map(x=>pct(x.n/d.all.n))]);}).join(""))}</section>`;
   const select=document.querySelector("#part");
-  const update=()=>document.querySelector("#metrics").innerHTML=comparison(select.value,true);
-  select.onchange=update;update();
+  const performance = document.querySelector("#performance-metric");
+  const fairness = document.querySelector("#fairness-metric");
+  function update() {
+    document.querySelector("#performance-plot").innerHTML = comparisonPlot(select.value, performance.value, false);
+    document.querySelector("#fairness-plot").innerHTML = comparisonPlot(select.value, fairness.value, true);
+    document.querySelector("#metrics").innerHTML = comparison(select.value, true);
+  }
+  [select, performance, fairness].forEach(control => control.onchange = update);
+  update();
 }
 function groups(){
   main.innerHTML=heading("הוגנות לפי קבוצה","השוואת רגישות, התראות שווא ושיעור סימון בקרב מטופלי הבדיקה.")+
@@ -59,7 +97,7 @@ function groups(){
   const method=document.querySelector("#method"), attr=document.querySelector("#attr");
   function update(){const m=data.test[method.value], rows=m.groups[attr.value];
     document.querySelector("#groupmetrics").innerHTML=table(["קבוצה","מטופלים","חזרו לאשפוז","החמצות","רגישות","שיעור התראות שווא","שיעור סימון"],Object.entries(rows).map(([g,r])=>row([groupName(g),num(r.n),r.positive,r.fn,pct(r.recall),pct(r.fpr),pct(r.load)])).join(""))+
-    `<p class="note">פער הרגישות בחתך זה הוא <b>${pp(m.gaps[attr.value].recall)}</b> נקודות אחוז.</p>`;
+    `<p class="note">בחתך זה פער הרגישות הוא <b>${pp(m.gaps[attr.value].recall)}</b> נ״א. פער Equalized Odds הוא <b>${pp(fairnessGap(m,"equalized_odds",attr.value))}</b> נ״א ופער Demographic Parity הוא <b>${pp(fairnessGap(m,"demographic_parity",attr.value))}</b> נ״א.</p>`;
   }method.onchange=attr.onchange=update;update();
 }
 function predictPage(){

@@ -10,7 +10,7 @@ import numpy as np
 
 from app import make_server
 from fairmed.data import ROOT, joint, load, split
-from fairmed.metrics import rates
+from fairmed.metrics import evaluate, rates
 from fairmed.model import FIELDS, predict
 from fairmed.train import fit_rows
 
@@ -60,6 +60,24 @@ class ExperimentTests(unittest.TestCase):
             self.assertEqual(m[k],1)
         for k in ("recall","fpr","accuracy","precision"):
             self.assertEqual(m[k],0.5)
+
+    def test_fairness_differences(self):
+        # Each group has two events and two non-events. Equal selection rates can hide
+        # unequal error rates, and a TPR-only calculation misses the second example.
+        y = np.array([1, 1, 0, 0, 1, 1, 0, 0])
+        groups = np.repeat(["a", "b"], 4)
+        attrs = {"age": groups, "sex": groups, "intersection": groups}
+        for flags, expected_eo, expected_dp in (
+            ([1, 1, 0, 0, 0, 0, 1, 1], 1.0, 0.0),
+            ([1, 0, 0, 0, 1, 0, 1, 1], 1.0, 0.5),
+        ):
+            flags = np.array(flags, dtype=bool)
+            audit = evaluate(y, flags.astype(float), flags, attrs)
+            for gaps in audit["gaps"].values():
+                self.assertEqual(gaps["equalized_odds"], expected_eo)
+                self.assertEqual(gaps["demographic_parity"], expected_dp)
+            self.assertEqual(audit["gap_equalized_odds"], expected_eo)
+            self.assertEqual(audit["gap_demographic_parity"], expected_dp)
 
     def test_selection_and_group_support(self):
         chosen = max(self.results["selection"], key=lambda k:self.results["selection"][k]["utility"])

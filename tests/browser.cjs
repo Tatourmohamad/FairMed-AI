@@ -14,12 +14,36 @@ const fs = require('node:fs/promises');
     await fs.mkdir('.build/screens', {recursive:true});
     await page.screenshot({path:'.build/screens/overview.png'});
     await page.locator('nav [data-page=compare]').click();
-    await page.selectOption('#part','selection');
-    assert.equal(await page.locator('#metrics tbody tr').count(),5);
+    const audit = await (await page.request.get(new URL('/api/experiment', page.url()).href)).json();
+    for (const part of ['test','selection']) {
+      await page.selectOption('#part',part);
+      const expectedTitle = part === 'test' ? 'ציון תועלת בבדיקה' : 'ציון בחירה';
+      assert.equal(await page.locator('#metrics th').last().innerText(), expectedTitle);
+      assert.equal(await page.locator('#metrics tbody tr').count(), 5);
+      for (const metric of ['recall','precision','accuracy','f1','ap','auc']) {
+        await page.selectOption('#performance-metric',metric);
+        const bars = await page.locator('#performance-plot li b').allTextContents();
+        const expected = Object.values(audit[part]).map(m => (100*m[metric]).toFixed(2)+'%');
+        assert.deepEqual(bars,expected);
+      }
+      for (const metric of ['equalized_odds','demographic_parity']) {
+        await page.selectOption('#fairness-metric',metric);
+        const bars = await page.locator('#fairness-plot li b').allTextContents();
+        const expected = Object.values(audit[part]).map(m => (100*m['gap_'+metric]).toFixed(2));
+        assert.deepEqual(bars,expected);
+      }
+    }
+    await page.selectOption('#performance-metric','recall');
+    await page.selectOption('#part','test');
+    await page.screenshot({path:'.build/screens/comparison.png'});
     await page.locator('nav [data-page=groups]').click();
     await page.selectOption('#attr','intersection');
     await page.selectOption('#method','post');
     assert.equal(await page.locator('#groupmetrics tbody tr').count(),6);
+    const note = await page.locator('#groupmetrics .note').innerText();
+    for (const key of ['equalized_odds','demographic_parity']) {
+      assert.ok(note.includes((100*audit.test.post.gaps.intersection[key]).toFixed(1)));
+    }
     await page.locator('nav [data-page=predict]').click();
     await page.click('[type=submit]');
     await page.getByText('התיק מתחת לסף הסימון').waitFor();

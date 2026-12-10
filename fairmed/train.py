@@ -139,7 +139,8 @@ def main():
     out.mkdir(exist_ok=True)
     write_json(out/"experiment.json", results)
     write_json(out/"model.json", policies[winner])
-    metrics = ("n","tp","fp","tn","fn","accuracy","precision","recall","f1","ap","auc","load","gap_recall","gap_fpr","utility")
+    metrics = ("n","tp","fp","tn","fn","accuracy","precision","recall","f1","ap","auc","load","gap_recall","gap_fpr","utility",
+               "gap_equalized_odds","gap_demographic_parity")
     with (out/"comparison.csv").open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["partition", "method", *metrics])
