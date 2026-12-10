@@ -1,0 +1,11 @@
+.venv/
+.build/
+__pycache__/
+*.pyc
+FairMed-AI-submission.zip
+
+
+/FairMed-AI-submission/
+/להגשה/
+/הנחיות (2).pdf
+~*\$*.docx
